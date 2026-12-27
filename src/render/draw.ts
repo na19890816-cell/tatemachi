@@ -2,7 +2,7 @@ import { TICKS_PER_DAY, character, dayPart, type FloorKind, type Person, type Si
 
 const SKY = { 朝: "#a9d3cf", 昼: "#7fc0d6", 夕: "#d98a6a", 夜: "#24324f" };
 const HILL = { 朝: "#7fb0a4", 昼: "#5b9f9c", 夕: "#a95f58", 夜: "#1a2540" };
-const ROOM: Record<FloorKind, string> = { 地上階: "#d9dcc0", 食堂: "#efc978", 仕事場: "#b9d0d3", 住まい: "#e3bfc0", 空き: "#a9aea6" };
+const ROOM: Record<FloorKind, string> = { 地上階: "#d9dcc0", 食堂: "#efc978", 仕事場: "#b9d0d3", 住まい: "#e3bfc0", 湯屋: "#c6bfe0", 空き: "#a9aea6" };
 const INK = "#22303a";
 const WAITING = "#b8452f";
 

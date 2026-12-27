@@ -5,6 +5,7 @@ import {
   addElevator,
   averageWait,
   balance,
+  adoptMethod,
   build,
   character,
   createState,
@@ -12,6 +13,7 @@ import {
   setElevatorRunning,
   setStop,
   step,
+  type Buildable,
   type SimState,
 } from "../src/sim/sim";
 
@@ -439,4 +441,127 @@ test.each([1, 2, 3])("住まいは仕事場と流れが逆なので、仕事場�
     return averageWait(s.today);
   };
   expect(wait("住まい")).toBeLessThan(wait("仕事場") / 2);
+});
+
+// 下から順に施設を並べた建物
+function town(seed: number, kinds: Buildable[], cars: number): SimState {
+  const s = createState(seed);
+  s.money = 100_000_000;
+  s.unlocked = ["湯屋"];
+  demolish(s, 1);
+  demolish(s, 2);
+  for (const kind of kinds) build(s, kind);
+  for (let i = 1; i < cars; i++) addElevator(s);
+  s.unlocked = [];
+  return s;
+}
+
+test.each([1, 2, 3])("最初の建物のままでは、7日たっても願いはかなわない（シード%i）", (seed) => {
+  expect(run(createState(seed), TICKS_PER_DAY * 7 + 1).unlocked).toEqual([]);
+});
+
+test.each([
+  ["湯屋", ["仕事場", "食堂", "住まい"], 1],
+  ["内階段", ["仕事場", "仕事場", "食堂", "住まい"], 3],
+  ["大きなかご", ["食堂", "仕事場"], 2],
+] as const)("願いがかなって%sが開く", (reward, kinds, cars) => {
+  const s = town(1, [...kinds], cars);
+  run(s, TICKS_PER_DAY * 3 + 1);
+  expect(s.unlocked).toContain(reward);
+  expect(new Set(s.unlocked).size).toBe(s.unlocked.length);
+});
+
+test("物音のする住まいでは、待ち時間が短くても湯屋の願いはかなわない", () => {
+  const s = town(1, ["食堂", "仕事場", "住まい"], 3);
+  run(s, TICKS_PER_DAY * 3 + 1);
+  expect(s.unlocked).not.toContain("湯屋");
+});
+
+test("願いは1日の終わりに判定し、一度開いたものは待ち時間が悪化しても閉じない", () => {
+  const s = town(1, ["食堂", "仕事場"], 2);
+  run(s, TICKS_PER_DAY);
+  expect(s.unlocked).toEqual([]);
+  run(s, 1);
+  expect(s.unlocked).toEqual(["大きなかご"]);
+  setElevatorRunning(s, false);
+  run(s, TICKS_PER_DAY * 2);
+  expect(s.unlocked).toEqual(["大きなかご"]);
+});
+
+test("開いていない施設と工法は使えず、開くと一度だけ費用を払って取り入れる", () => {
+  const s = createState(1);
+  s.money = 1_000_000;
+  const before = structuredClone(s);
+  expect(build(s, "湯屋")).toBe(false);
+  expect(adoptMethod(s, "内階段")).toBe(false);
+  expect(s).toEqual(before);
+
+  s.unlocked = ["湯屋", "内階段", "大きなかご"];
+  expect(build(s, "湯屋")).toBe(true);
+  expect(s.money).toBe(780000);
+  expect(adoptMethod(s, "内階段")).toBe(true);
+  expect(s.money).toBe(430000);
+  expect(adoptMethod(s, "内階段")).toBe(false);
+  expect(s.money).toBe(430000);
+  expect(adoptMethod(s, "大きなかご")).toBe(true);
+  expect(s.money).toBe(130000);
+});
+
+test("湯屋には主に夜に客が来て、住まいの隣では支払いが増える", () => {
+  const alone = run(town(1, ["湯屋"], 1), 360);
+  const night = alone.visitorsToday;
+  expect(night).toBeGreaterThan(20);
+  run(alone, 600); // 16時まで
+  expect(alone.visitorsToday).toBe(night);
+  run(alone, 480);
+  expect(alone.visitorsToday).toBeGreaterThan(night);
+  expect(alone.today.income % 700).toBe(0);
+  expect(alone.today.income).toBeGreaterThan(0);
+  expect(alone.today.meals).toBe(0);
+  expect(character(["地上階", "湯屋", "住まい"], 1)).toEqual({ name: "湯上がり", bonus: 100 });
+  run(alone, 1);
+  expect(alone.today.cost).toBe(55000);
+});
+
+test("大きなかごにすると、18人まで乗れる", () => {
+  const s = town(1, ["食堂", "仕事場", "仕事場", "仕事場"], 1);
+  s.unlocked = ["大きなかご"];
+  adoptMethod(s, "大きなかご");
+  let most = 0;
+  for (let i = 0; i < TICKS_PER_DAY; i++) {
+    step(s);
+    most = Math.max(most, s.people.filter((p) => p.state === "乗車中").length);
+  }
+  expect(most).toBe(18);
+});
+
+test("内階段があると、隣の階の食堂へは昇降機を使わずに行ける", () => {
+  const s = town(1, ["食堂", "仕事場"], 1);
+  s.unlocked = ["内階段"];
+  adoptMethod(s, "内階段");
+  run(s, 680); // 出勤が済むまで
+  setElevatorRunning(s, false);
+  const before = s.today.meals;
+  run(s, 200);
+  expect(s.today.meals - before).toBeGreaterThan(100);
+  expect(s.people.filter((p) => p.state === "到着済み" && p.floor === 2).length).toBeGreaterThan(100);
+  run(s, 400); // 地上階へは内階段で降りられない
+  expect(s.people.filter((p) => p.state === "待機" && p.floor === 2).length).toBeGreaterThan(100);
+});
+
+test("内階段があっても、離れた階へは歩いて行けない", () => {
+  const s = town(1, ["食堂", "住まい", "仕事場"], 1);
+  s.unlocked = ["内階段"];
+  adoptMethod(s, "内階段");
+  run(s, 680);
+  setElevatorRunning(s, false);
+  const before = s.today.meals;
+  run(s, 200);
+  expect(s.today.meals).toBe(before);
+});
+
+test("住まいの隣の湯屋では、1人あたり800円が入る", () => {
+  const s = run(town(1, ["湯屋", "住まい"], 1), 300);
+  expect(s.today.income).toBeGreaterThan(0);
+  expect(s.today.income % 800).toBe(0);
 });
