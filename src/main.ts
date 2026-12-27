@@ -12,13 +12,16 @@ import {
   averageWait,
   balance,
   build,
+  character,
   createState,
   dayPart,
   demolish,
+  height,
   isWishMet,
   setElevatorRunning,
   setStop,
   step,
+  type Buildable,
   type DayPart,
   type DayStats,
   type Reward,
@@ -158,6 +161,34 @@ const WISH_TEXT: Record<Reward, string> = {
 };
 let seenRewards = state.unlocked.length;
 
+// 手引きは、計算に使う関数から作る。数値を変えても説明とずれない
+const guideList = document.querySelector("#guide")!;
+function showGuide(): void {
+  const signed = (bonus: number) => `${bonus > 0 ? "+" : ""}${bonus}円`;
+  const kinds = (Object.keys(BUILD_COST) as Buildable[]).filter(
+    (kind) => kind !== "湯屋" || state.unlocked.includes(kind),
+  );
+  const lines = kinds.flatMap((kind) => [
+    ...kinds.flatMap((neighbor) => {
+      const { name, bonus } = character(["地上階", kind, neighbor], 1);
+      return name === null ? [] : [`${kind}の隣に${neighbor}：${name} ${signed(bonus)}`];
+    }),
+    ...Array.from({ length: MAX_FLOORS }, (_, floor) => floor).flatMap((floor) => {
+      const { name, bonus } = height(kind, floor);
+      return name === null || bonus === height(kind, floor - 1).bonus
+        ? []
+        : [`${kind}を${floor + 1}階から上に：${name} ${signed(bonus)}`];
+    }),
+  ]);
+  guideList.replaceChildren(
+    ...lines.map((text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }),
+  );
+}
+
 // 願いごとの条件と、今日の町内ごとの進み具合
 function showWishes(): void {
   wishList.replaceChildren(
@@ -204,6 +235,7 @@ function showWishes(): void {
 wishButton.addEventListener("click", () => {
   seenRewards = state.unlocked.length;
   showWishes();
+  showGuide();
   wishDialog.showModal();
 });
 document.querySelector("#close-wishes")!.addEventListener("click", () => wishDialog.close());
@@ -216,9 +248,15 @@ const summary = (day: DayStats) =>
 const TICK_MS = 100;
 let last = performance.now();
 let elapsed = 0;
+let speed = 1;
+const speedButton = document.querySelector<HTMLButtonElement>("#speed")!;
+speedButton.addEventListener("click", () => {
+  speed = speed === 1 ? 4 : 1;
+  speedButton.textContent = `×${speed}`;
+});
 
 function frame(now: number): void {
-  elapsed += Math.min(now - last, 250);
+  elapsed += Math.min(now - last, 250) * speed;
   last = now;
   for (; elapsed >= TICK_MS; elapsed -= TICK_MS) step(state);
 

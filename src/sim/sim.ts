@@ -162,6 +162,21 @@ export function character(floors: FloorKind[], floor: number): { name: string | 
   return { name: null, bonus: 0 };
 }
 
+// 高さで決まる効果。中層は4階から、上層は6階から
+export function height(kind: FloorKind, floor: number): { name: string | null; bonus: number } {
+  const middle = floor >= 3;
+  const high = floor >= 5;
+  if (kind === "住まい" && middle) return { name: "日当たり", bonus: high ? 100 : 50 };
+  if (kind === "食堂" && high) return { name: "眺め", bonus: 100 };
+  if (kind === "湯屋" && high) return { name: "眺め", bonus: 150 };
+  if (kind === "仕事場" && high) return { name: "強風", bonus: -80 };
+  return { name: null, bonus: 0 };
+}
+
+function bonusAt(floors: FloorKind[], floor: number): number {
+  return character(floors, floor).bonus + height(floors[floor]!, floor).bonus;
+}
+
 export function adoptMethod(state: SimState, method: Method): boolean {
   if (!state.unlocked.includes(method) || state.methods.includes(method)) return false;
   if (state.money < METHOD_COST[method]) return false;
@@ -246,16 +261,16 @@ function enter(state: SimState, floor: number): void {
     floor: at,
     stay: MEAL_MINUTES,
     until: 0,
-    pays: MEAL_PROFIT + character(state.floors, at).bonus,
+    pays: MEAL_PROFIT + bonusAt(state.floors, at),
   });
   let stops = [mealAt(floor), home];
   if (state.floors[floor] === "湯屋") {
-    stops = [{ floor, stay: BATH_MINUTES, until: 0, pays: BATH_PROFIT + character(state.floors, floor).bonus }, home];
+    stops = [{ floor, stay: BATH_MINUTES, until: 0, pays: BATH_PROFIT + bonusAt(state.floors, floor) }, home];
   }
   if (state.floors[floor] === "住まい") {
     // 翌朝の6時から9時に散らばって出かける
     const leaveAt = midnight + TICKS_PER_DAY + 360 + Math.floor(nextRandom(state) * 180);
-    stops = [{ floor, stay: 0, until: leaveAt, pays: RENT_PER_NIGHT + character(state.floors, floor).bonus }, home];
+    stops = [{ floor, stay: 0, until: leaveAt, pays: RENT_PER_NIGHT + bonusAt(state.floors, floor) }, home];
   }
   if (state.floors[floor] === "仕事場") {
     // 昼食は11時半から13時半、帰りは17時から20時に散らばる
@@ -264,11 +279,12 @@ function enter(state: SimState, floor: number): void {
     const canteens = state.floors.flatMap((kind, i) => (kind === "食堂" && reachable(floor, i, "昼") ? [i] : []));
     canteens.sort((a, b) => Math.abs(a - floor) - Math.abs(b - floor));
     const canteen = canteens[0];
+    const rent = RENT_PER_WORKER + bonusAt(state.floors, floor);
     stops =
       canteen === undefined
-        ? [{ floor, stay: 0, until: homeAt, pays: RENT_PER_WORKER }, home]
+        ? [{ floor, stay: 0, until: homeAt, pays: rent }, home]
         : [
-            { floor, stay: 0, until: lunchAt, pays: RENT_PER_WORKER },
+            { floor, stay: 0, until: lunchAt, pays: rent },
             mealAt(canteen),
             { floor, stay: 0, until: homeAt, pays: 0 },
             home,

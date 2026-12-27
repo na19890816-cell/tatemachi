@@ -8,8 +8,10 @@
     <style>
       html, body { margin: 0; height: 100%; }
       body { display: flex; flex-direction: column; background: #f3ead7; color: #22303a; font-family: system-ui, sans-serif; }
-      header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 32px; padding: 12px 16px; font-variant-numeric: tabular-nums; }
+      header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 32px; padding: 10px 16px; font-variant-numeric: tabular-nums; }
       #status { margin: 0; font-size: 15px; font-weight: 700; }
+      #days { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; }
+      #speed { min-width: 48px; }
       dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 15px; }
       dd { margin: 0; }
       button { min-height: 44px; padding: 0 12px; border: 0; background: #22303a; color: #f3ead7; font: inherit; cursor: pointer; }
@@ -31,8 +33,11 @@
       dialog::backdrop { background: rgba(20, 28, 40, 0.55); }
       h2 { margin: 0; font-size: 20px; }
       h3 { margin: 0 0 4px; font-size: 16px; }
-      #wish-list { margin: 12px 0 16px; padding: 0; list-style: none; }
+      #wish-list { margin: 12px 0 0; padding: 0; list-style: none; }
       #wish-list li { padding: 12px 0; border-top: 2px solid #22303a; font-size: 14px; line-height: 1.6; }
+      summary { padding: 11px 0; font-size: 14px; font-weight: 700; cursor: pointer; }
+      summary:focus-visible { outline: 3px solid #b8452f; }
+      #guide { margin: 0 0 16px; padding-left: 20px; font-size: 14px; line-height: 1.7; }
       #wish-list p { margin: 0; }
       #wish-list button { margin-top: 8px; }
       button:focus-visible, select:focus-visible { outline: 3px solid #b8452f; outline-offset: 2px; }
@@ -42,10 +47,13 @@
   <body>
     <header>
       <p id="status"></p>
+      <div id="days">
       <dl>
         <dt>今日</dt><dd id="today"></dd>
         <dt>前日</dt><dd id="yesterday"></dd>
       </dl>
+      <button type="button" id="speed" aria-label="時間の速さ">×1</button>
+      </div>
     </header>
     <canvas role="img" aria-label="建物の断面図"></canvas>
     <footer>
@@ -72,6 +80,10 @@
     <dialog aria-labelledby="wish-title">
       <h2 id="wish-title">住民の願い</h2>
       <ul id="wish-list"></ul>
+      <details>
+        <summary>どこに積むと得か（1人あたりの支払い）</summary>
+        <ul id="guide"></ul>
+      </details>
       <div class="row">
         <button type="button" id="close-wishes">町へ戻る</button>
         <button type="button" id="restart">最初から</button>

@@ -10,6 +10,7 @@ import {
   character,
   createState,
   demolish,
+  height,
   setElevatorRunning,
   setStop,
   step,
@@ -564,4 +565,35 @@ test("住まいの隣の湯屋では、1人あたり800円が入る", () => {
   const s = run(town(1, ["湯屋", "住まい"], 1), 300);
   expect(s.today.income).toBeGreaterThan(0);
   expect(s.today.income % 800).toBe(0);
+});
+
+test.each([
+  ["住まい", 2, null, 0],
+  ["住まい", 3, "日当たり", 50],
+  ["住まい", 4, "日当たり", 50],
+  ["住まい", 5, "日当たり", 100],
+  ["食堂", 4, null, 0],
+  ["食堂", 5, "眺め", 100],
+  ["湯屋", 4, null, 0],
+  ["湯屋", 7, "眺め", 150],
+  ["仕事場", 4, null, 0],
+  ["仕事場", 5, "強風", -80],
+  ["空き", 7, null, 0],
+  ["地上階", 0, null, 0],
+] as const)("%sを添字%iに置くと、高さの効果は%s（%i円）", (kind, floor, name, bonus) => {
+  expect(height(kind, floor)).toEqual({ name, bonus });
+});
+
+// 指定した階だけに止まる昇降機で1日動かすと、収入は着いた人数と1人あたりの支払いの積になる
+test.each([
+  ["6階の食堂は眺めで600円", ["仕事場", "仕事場", "仕事場", "仕事場", "食堂"], 5, 600],
+  ["6階の湯屋は眺めで850円", ["仕事場", "仕事場", "仕事場", "仕事場", "湯屋"], 5, 850],
+  ["6階の仕事場は強風で320円", ["食堂", "食堂", "食堂", "食堂", "仕事場"], 5, 320],
+  ["仕事場の隣で4階の住まいは、物音と日当たりで450円", ["仕事場", "仕事場", "住まい"], 3, 450],
+] as [string, Buildable[], number, number][])("%s", (_, kinds, floor, pays) => {
+  const s = town(1, kinds, 1);
+  for (const part of PARTS) for (let f = 1; f <= kinds.length; f++) setStop(s, 0, part, f, f === floor);
+  run(s, TICKS_PER_DAY);
+  expect(s.today.income).toBeGreaterThan(0);
+  expect(s.today.income).toBe(s.arrivals[floor]!.count * pays);
 });
