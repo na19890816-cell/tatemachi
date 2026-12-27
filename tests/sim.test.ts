@@ -6,6 +6,7 @@ import {
   averageWait,
   balance,
   build,
+  character,
   createState,
   demolish,
   setElevatorRunning,
@@ -374,4 +375,68 @@ test("積みすぎた建物も、取り壊せば黒字に戻る", () => {
   for (const floor of [3, 4, 5]) demolish(s, floor);
   run(s, TICKS_PER_DAY * 3);
   expect(balance(s.today)).toBeGreaterThan(100000);
+});
+
+// 食堂の上に住まいがある建物
+function home(seed: number): SimState {
+  const s = createState(seed);
+  s.money = 1_000_000;
+  demolish(s, 2);
+  build(s, "住まい");
+  return s;
+}
+const at = (s: SimState, floor: number) => s.people.filter((p) => p.floor === floor && p.state === "到着済み").length;
+
+test("住まいの人は夕方に帰り、夜を過ごして、翌朝に出かける", () => {
+  const s = run(home(1), 960);
+  expect(at(s, 2)).toBe(0);
+  run(s, 270); // 20時30分
+  const residents = at(s, 2);
+  expect(residents).toBeGreaterThan(40);
+  run(s, 510); // 翌朝5時
+  expect(at(s, 2)).toBe(residents);
+  run(s, 270); // 翌朝9時30分
+  expect(at(s, 2)).toBe(0);
+});
+
+test.each([
+  [["地上階", "住まい"], 1, null, 0],
+  [["地上階", "住まい", "住まい"], 1, "静か", 100],
+  [["地上階", "住まい", "食堂"], 1, "夕餉", 150],
+  [["地上階", "食堂", "住まい", "住まい"], 2, "夕餉", 150],
+  [["地上階", "食堂", "住まい", "仕事場"], 2, "物音", -200],
+  [["地上階", "食堂", "仕事場"], 1, null, 0],
+  [["地上階", "住まい", "食堂", "食堂"], 2, "なじみ", 100],
+  [["地上階", "食堂", "食堂"], 2, "取り合い", -100],
+  [["地上階", "食堂", "空き", "食堂"], 1, null, 0],
+  [["地上階", "食堂", "仕事場", "住まい"], 2, null, 0],
+] as const)("%jの添字%iの性格は%s（%i円）", (floors, floor, name, bonus) => {
+  expect(character([...floors], floor)).toEqual({ name, bonus });
+});
+
+test("性格の分だけ、食事と住まいの支払いが変わる", () => {
+  const s = run(home(1), TICKS_PER_DAY);
+  expect(s.today.meals).toBeGreaterThan(0);
+  expect(s.people.every((p) => p.waited <= 20)).toBe(true);
+  // なじみの食堂は500+100円、夕餉の住まいは600+150円
+  expect(s.today.income).toBe(s.today.meals * 600 + at(s, 2) * 750);
+});
+
+test("住まいを取り壊すと、夜でも全員が外へ出る", () => {
+  const s = run(home(1), 1300);
+  expect(at(s, 2)).toBeGreaterThan(0);
+  expect(demolish(s, 2)).toBe(true);
+  run(s, 120);
+  expect(s.people.filter((p) => p.floor === 2)).toEqual([]);
+});
+
+test.each([1, 2, 3])("住まいは仕事場と流れが逆なので、仕事場を足すより混雑しにくい（シード%i）", (seed) => {
+  const wait = (kind: "仕事場" | "住まい") => {
+    const s = createState(seed);
+    s.money = 1_000_000;
+    build(s, kind);
+    run(s, TICKS_PER_DAY * 2);
+    return averageWait(s.today);
+  };
+  expect(wait("住まい")).toBeLessThan(wait("仕事場") / 2);
 });

@@ -17,7 +17,7 @@
       select { min-height: 44px; padding: 0 8px; border: 2px solid #22303a; border-radius: 0; background: #fffaf0; color: inherit; font: inherit; }
       footer { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px 14px; }
       .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-      #build button { padding: 4px 10px; font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+      #build button { min-width: 84px; padding: 4px 6px; font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
       #build span { display: block; }
       #target { width: 112px; }
       #restart { margin-left: auto; border: 2px solid #22303a; background: transparent; color: #22303a; }
@@ -40,9 +40,10 @@
     <canvas role="img" aria-label="建物の断面図"></canvas>
     <footer>
       <div class="row" id="build">
-        <button type="button" id="add-office"><span>仕事場を積む</span></button>
-        <button type="button" id="add-canteen"><span>食堂を積む</span></button>
-        <button type="button" id="add-car"><span>昇降機を増やす</span></button>
+        <button type="button" id="add-office"><span>+仕事場</span></button>
+        <button type="button" id="add-canteen"><span>+食堂</span></button>
+        <button type="button" id="add-home"><span>+住まい</span></button>
+        <button type="button" id="add-car"><span>+昇降機</span></button>
       </div>
       <div class="row">
         <select id="target" aria-label="取り壊す階"></select>

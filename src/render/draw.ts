@@ -1,8 +1,8 @@
-import { TICKS_PER_DAY, dayPart, type FloorKind, type Person, type SimState } from "../sim/sim";
+import { TICKS_PER_DAY, character, dayPart, type FloorKind, type Person, type SimState } from "../sim/sim";
 
 const SKY = { 朝: "#a9d3cf", 昼: "#7fc0d6", 夕: "#d98a6a", 夜: "#24324f" };
 const HILL = { 朝: "#7fb0a4", 昼: "#5b9f9c", 夕: "#a95f58", 夜: "#1a2540" };
-const ROOM: Record<FloorKind, string> = { 地上階: "#d9dcc0", 食堂: "#efc978", 仕事場: "#b9d0d3", 空き: "#a9aea6" };
+const ROOM: Record<FloorKind, string> = { 地上階: "#d9dcc0", 食堂: "#efc978", 仕事場: "#b9d0d3", 住まい: "#e3bfc0", 空き: "#a9aea6" };
 const INK = "#22303a";
 const WAITING = "#b8452f";
 
@@ -41,7 +41,8 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, state:
   ctx.fillRect(left, top, bw, ground - top);
 
   ctx.textAlign = "left";
-  ctx.font = `${bw - shaftW < 280 ? 12 : 14}px system-ui, sans-serif`;
+  const narrow = bw - shaftW < 280;
+  ctx.font = `${narrow ? 12 : 14}px system-ui, sans-serif`;
   state.floors.forEach((kind, floor) => {
     const base = ground - floorH * floor;
     ctx.fillStyle = ROOM[kind];
@@ -50,8 +51,15 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, state:
     const waiting = here.filter((p) => p.state === "待機");
     const staying = here.filter((p) => p.state === "到着済み");
     ctx.fillStyle = INK;
-    const stayText = floor === 0 || kind === "空き" ? "" : ` 滞在 ${staying.length}人`;
-    ctx.fillText(`${floor + 1}階 ${kind}${stayText}  待ち ${waiting.length}人`, roomX + 10, base - floorH + 23);
+    const stayText = floor === 0 || kind === "空き" ? "" : ` 滞在${staying.length}`;
+    ctx.fillText(`${floor + 1}階 ${kind}${stayText} 待ち${waiting.length}`, roomX + 10, base - floorH + 23);
+    const { name, bonus } = character(state.floors, floor);
+    if (name !== null) {
+      ctx.textAlign = "right";
+      ctx.fillStyle = bonus > 0 ? "#23583f" : "#8f2f1e";
+      ctx.fillText(narrow ? name : `${name} ${bonus > 0 ? "+" : ""}${bonus}円`, left + bw - 12, base - floorH + 23);
+      ctx.textAlign = "left";
+    }
 
     // 待つ人は昇降機の側から、滞在する人は奥の側から並べる。入りきらない人数は上の文字で読む
     const columns = Math.floor((bw - shaftW - 24) / 2 / 9);

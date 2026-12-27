@@ -2,20 +2,21 @@ export const TICKS_PER_DAY = 1440;
 
 export type DayPart = "朝" | "昼" | "夕" | "夜";
 
-export type Buildable = "食堂" | "仕事場";
+export type Buildable = "食堂" | "仕事場" | "住まい";
 export type FloorKind = Buildable | "地上階" | "空き";
 const GROUND = 0;
 
-// 数値の根拠は docs/GDD.md の「M1の数値」と「M2の数値」に置く
+// 数値の根拠は docs/GDD.md の「M1の数値」以降に置く
 export const CAPACITY = 12;
 export const MAX_FLOORS = 8;
 export const MAX_ELEVATORS = 3;
-export const BUILD_COST: Record<Buildable, number> = { 食堂: 240000, 仕事場: 300000 };
+export const BUILD_COST: Record<Buildable, number> = { 食堂: 240000, 仕事場: 300000, 住まい: 180000 };
 export const ELEVATOR_COST = 400000;
 const PATIENCE = 20;
 const MEAL_MINUTES = 30;
 const MEAL_PROFIT = 800 - 300;
 const RENT_PER_WORKER = 400;
+const RENT_PER_NIGHT = 600;
 const CANTEEN_COST = 80000;
 const ELEVATOR_UPKEEP = 20000;
 
@@ -99,7 +100,7 @@ export function build(state: SimState, kind: Buildable): boolean {
 
 export function demolish(state: SimState, floor: number): boolean {
   const kind = state.floors[floor];
-  if (kind !== "食堂" && kind !== "仕事場") return false;
+  if (kind === undefined || kind === "地上階" || kind === "空き") return false;
   state.floors[floor] = "空き";
   for (const p of state.people) {
     // 中にいる人は、すぐ次の行き先へ移る
@@ -115,6 +116,21 @@ export function addElevator(state: SimState): boolean {
   state.money -= ELEVATOR_COST;
   state.elevators.push(newElevator(state.floors.length, state.elevators[0]!.running));
   return true;
+}
+
+// すぐ上と下の階で決まる町内の性格。bonus は、その階で払う1人あたりの増減額
+export function character(floors: FloorKind[], floor: number): { name: string | null; bonus: number } {
+  const beside = (kind: FloorKind) => floors[floor - 1] === kind || floors[floor + 1] === kind;
+  if (floors[floor] === "住まい") {
+    if (beside("仕事場")) return { name: "物音", bonus: -200 };
+    if (beside("食堂")) return { name: "夕餉", bonus: 150 };
+    if (beside("住まい")) return { name: "静か", bonus: 100 };
+  }
+  if (floors[floor] === "食堂") {
+    if (beside("住まい")) return { name: "なじみ", bonus: 100 };
+    if (beside("食堂")) return { name: "取り合い", bonus: -100 };
+  }
+  return { name: null, bonus: 0 };
 }
 
 export function averageWait(day: DayStats): number {
@@ -142,8 +158,13 @@ export function dayPart(tick: number): DayPart {
   return "夜";
 }
 
-// 1分あたり、1フロアあたりの来訪確率（仮の値）。朝は仕事場、それ以外は食堂へ来る
-const ARRIVAL: Record<DayPart, number> = { 朝: 0.5, 昼: 0.35, 夕: 0.4, 夜: 0.03 };
+// 1分あたり、1フロアあたりの来訪確率（仮の値）
+const ARRIVAL: Record<DayPart, Partial<Record<FloorKind, number>>> = {
+  朝: { 仕事場: 0.5 },
+  昼: { 食堂: 0.35 },
+  夕: { 食堂: 0.4, 住まい: 0.3 },
+  夜: { 食堂: 0.03 },
+};
 
 function enter(state: SimState, floor: number): void {
   const reachable = (from: number, to: number, part: DayPart) =>
@@ -153,8 +174,18 @@ function enter(state: SimState, floor: number): void {
 
   const midnight = state.tick - (state.tick % TICKS_PER_DAY);
   const home: Stop = { floor: GROUND, stay: 0, until: 0, pays: 0 };
-  const mealAt = (at: number): Stop => ({ floor: at, stay: MEAL_MINUTES, until: 0, pays: MEAL_PROFIT });
+  const mealAt = (at: number): Stop => ({
+    floor: at,
+    stay: MEAL_MINUTES,
+    until: 0,
+    pays: MEAL_PROFIT + character(state.floors, at).bonus,
+  });
   let stops = [mealAt(floor), home];
+  if (state.floors[floor] === "住まい") {
+    // 翌朝の6時から9時に散らばって出かける
+    const leaveAt = midnight + TICKS_PER_DAY + 360 + Math.floor(nextRandom(state) * 180);
+    stops = [{ floor, stay: 0, until: leaveAt, pays: RENT_PER_NIGHT + character(state.floors, floor).bonus }, home];
+  }
   if (state.floors[floor] === "仕事場") {
     // 昼食は11時半から13時半、帰りは17時から20時に散らばる
     const lunchAt = midnight + 690 + Math.floor(nextRandom(state) * 120);
@@ -188,7 +219,7 @@ function moveElevator(state: SimState, index: number): void {
     p.state = "到着済み";
     p.floor = car.floor;
     p.leaveAt = Math.max(state.tick + stop.stay, stop.until);
-    // 待たされすぎた人は、食事なら注文せず、出勤なら賃料が値引きされて0円になる
+    // 待たされすぎた人は、食事なら注文せず、出勤や帰宅なら賃料が値引きされて0円になる
     if (stop.pays === 0 || p.waited > PATIENCE) continue;
     state.today.income += stop.pays;
     state.money += stop.pays;
@@ -234,9 +265,9 @@ export function step(state: SimState): void {
   }
 
   const part = dayPart(state.tick);
-  const destination = part === "朝" ? "仕事場" : "食堂";
   state.floors.forEach((kind, floor) => {
-    if (kind === destination && nextRandom(state) < ARRIVAL[part]) enter(state, floor);
+    const chance = ARRIVAL[part][kind];
+    if (chance !== undefined && nextRandom(state) < chance) enter(state, floor);
   });
 
   for (const p of state.people) {

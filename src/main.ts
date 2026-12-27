@@ -45,9 +45,11 @@ document.addEventListener("visibilitychange", () => {
 const yen = (amount: number) => `${amount.toLocaleString("ja-JP")}円`;
 const addOffice = document.querySelector<HTMLButtonElement>("#add-office")!;
 const addCanteen = document.querySelector<HTMLButtonElement>("#add-canteen")!;
+const addHome = document.querySelector<HTMLButtonElement>("#add-home")!;
 const addCar = document.querySelector<HTMLButtonElement>("#add-car")!;
 addOffice.append(yen(BUILD_COST.仕事場));
 addCanteen.append(yen(BUILD_COST.食堂));
+addHome.append(yen(BUILD_COST.住まい));
 addCar.append(yen(ELEVATOR_COST));
 
 const carSelect = document.querySelector<HTMLSelectElement>("#car")!;
@@ -86,7 +88,7 @@ function refresh(): void {
   const chosen = target.value;
   target.replaceChildren(
     ...state.floors.flatMap((kind, floor) =>
-      kind === "食堂" || kind === "仕事場" ? [new Option(`${floor + 1}階 ${kind}`, String(floor))] : [],
+      kind !== "地上階" && kind !== "空き" ? [new Option(`${floor + 1}階 ${kind}`, String(floor))] : [],
     ),
   );
   if ([...target.options].some((option) => option.value === chosen)) target.value = chosen;
@@ -103,6 +105,10 @@ addOffice.addEventListener("click", () => {
 });
 addCanteen.addEventListener("click", () => {
   build(state, "食堂");
+  refresh();
+});
+addHome.addEventListener("click", () => {
+  build(state, "住まい");
   refresh();
 });
 addCar.addEventListener("click", () => {
@@ -151,9 +157,10 @@ function frame(now: number): void {
   const minute = state.tick % TICKS_PER_DAY;
   const clock = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
   status.textContent = `${Math.floor(state.tick / TICKS_PER_DAY) + 1}日目 ${clock}（${dayPart(state.tick)}） 来訪 ${state.visitorsToday}人 資金 ${yen(state.money)}`;
-  const full = state.floors.length >= MAX_FLOORS;
+  const full = state.floors.length >= MAX_FLOORS && !state.floors.includes("空き");
   addOffice.disabled = full || state.money < BUILD_COST.仕事場;
   addCanteen.disabled = full || state.money < BUILD_COST.食堂;
+  addHome.disabled = full || state.money < BUILD_COST.住まい;
   addCar.disabled = state.elevators.length >= MAX_ELEVATORS || state.money < ELEVATOR_COST;
   todayCell.textContent = summary(state.today);
   yesterdayCell.textContent = state.yesterday ? summary(state.yesterday) : "まだ記録がない";
