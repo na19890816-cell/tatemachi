@@ -1,0 +1,21 @@
+{
+  "name": "tatemachi",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "typecheck": "tsc -p src/sim && tsc",
+    "build": "vite build",
+    "check": "npm run typecheck && npm test && npm run build",
+    "sim": "tsx scripts/sim.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
