@@ -7,6 +7,7 @@ import {
   balance,
   build,
   createState,
+  demolish,
   setElevatorRunning,
   setStop,
   step,
@@ -304,4 +305,73 @@ test("20分を超えて待った人は、出勤しても賃料を払わない", 
     step(s);
   }
   expect(s.today.income).toBe(0);
+});
+
+test("取り壊すと空きになり、資金が赤字でも実行できて、翌日から固定費が減る", () => {
+  const s = createState(1);
+  s.money = 240000;
+  build(s, "食堂");
+  s.money = -500000;
+  run(s, 1);
+  expect(s.today.cost).toBe(180000);
+  expect(demolish(s, 3)).toBe(true);
+  expect(s.floors).toEqual(["地上階", "食堂", "仕事場", "空き"]);
+  expect(s.money).toBe(-680000); // 費用も返金もない
+  run(s, TICKS_PER_DAY);
+  expect(s.today.cost).toBe(100000);
+});
+
+test("地上階と空きの階は取り壊せない", () => {
+  const s = createState(1);
+  demolish(s, 1);
+  const before = structuredClone(s);
+  expect(demolish(s, 0)).toBe(false);
+  expect(demolish(s, 1)).toBe(false);
+  expect(s).toEqual(before);
+});
+
+test("次に積む階は空きに入り、上限の8階でも建て替えられ、すべての昇降機が止まる", () => {
+  const s = createState(1);
+  s.money = 100_000_000;
+  while (build(s, "仕事場"));
+  addElevator(s);
+  setStop(s, 1, "朝", 1, false);
+  demolish(s, 1);
+  expect(build(s, "仕事場")).toBe(true);
+  expect(s.floors).toHaveLength(8);
+  expect(s.floors[1]).toBe("仕事場");
+  expect(s.elevators[1]!.stops.朝[1]).toBe(true);
+  expect(build(s, "仕事場")).toBe(false);
+});
+
+// 朝、昼、夕の、滞在中、待機中、乗車中の人がいる時刻に取り壊す
+test.each([
+  [1, 500], [1, 740], [1, 1100],
+  [2, 500], [2, 740], [2, 1100],
+])("階%iを%i分に取り壊しても、関わる人は全員外へ出られ、その階からの収入は止まる", (floor, minute) => {
+  const s = run(createState(1), minute);
+  const inside = [...s.people];
+  expect(inside.length).toBeGreaterThan(0);
+  demolish(s, floor);
+  const staying = inside.filter((p) => p.state === "到着済み" && p.floor === floor);
+  const income = s.today.income;
+  step(s);
+  expect(staying.every((p) => p.state !== "到着済み")).toBe(true);
+  run(s, TICKS_PER_DAY - minute - 1);
+  if (floor === 1 && minute >= 720) expect(s.today.income).toBe(income); // 出勤が済んだ後の収入は食堂だけ
+  expect(inside.filter((p) => s.people.includes(p))).toEqual([]);
+  const next = run(s, TICKS_PER_DAY).today;
+  if (floor === 1) expect(next.meals).toBe(0);
+  else expect(next.income).toBe(next.meals * 500);
+});
+
+test("積みすぎた建物も、取り壊せば黒字に戻る", () => {
+  const s = createState(1);
+  s.money = 10_000_000;
+  for (const kind of ["仕事場", "食堂", "食堂"] as const) build(s, kind);
+  run(s, TICKS_PER_DAY * 3);
+  expect(balance(s.today)).toBeLessThan(0);
+  for (const floor of [3, 4, 5]) demolish(s, floor);
+  run(s, TICKS_PER_DAY * 3);
+  expect(balance(s.today)).toBeGreaterThan(100000);
 });

@@ -2,8 +2,8 @@ export const TICKS_PER_DAY = 1440;
 
 export type DayPart = "朝" | "昼" | "夕" | "夜";
 
-export type FloorKind = "地上階" | "食堂" | "仕事場";
-export type Buildable = Exclude<FloorKind, "地上階">;
+export type Buildable = "食堂" | "仕事場";
+export type FloorKind = Buildable | "地上階" | "空き";
 const GROUND = 0;
 
 // 数値の根拠は docs/GDD.md の「M1の数値」と「M2の数値」に置く
@@ -87,10 +87,26 @@ export function setStop(state: SimState, car: number, part: DayPart, floor: numb
 }
 
 export function build(state: SimState, kind: Buildable): boolean {
-  if (state.floors.length >= MAX_FLOORS || state.money < BUILD_COST[kind]) return false;
+  // 空きがあれば、一番下の空きから埋める
+  const vacant = state.floors.indexOf("空き");
+  const floor = vacant === -1 ? state.floors.length : vacant;
+  if (floor >= MAX_FLOORS || state.money < BUILD_COST[kind]) return false;
   state.money -= BUILD_COST[kind];
-  state.floors.push(kind);
-  for (const car of state.elevators) for (const stops of Object.values(car.stops)) stops.push(true);
+  state.floors[floor] = kind;
+  for (const car of state.elevators) for (const stops of Object.values(car.stops)) stops[floor] = true;
+  return true;
+}
+
+export function demolish(state: SimState, floor: number): boolean {
+  const kind = state.floors[floor];
+  if (kind !== "食堂" && kind !== "仕事場") return false;
+  state.floors[floor] = "空き";
+  for (const p of state.people) {
+    // 中にいる人は、すぐ次の行き先へ移る
+    if (p.state === "到着済み" && p.floor === floor) p.leaveAt = state.tick;
+    // 向かっている人は、着いたらすぐ次の行き先へ移る
+    p.stops = p.stops.map((stop) => (stop.floor === floor ? { floor, stay: 0, until: 0, pays: 0 } : stop));
+  }
   return true;
 }
 
