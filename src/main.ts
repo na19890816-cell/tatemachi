@@ -1,3 +1,4 @@
+import { playArrival, playBuild, playDemolish, playWish, setSound } from "./audio";
 import { draw } from "./render/draw";
 import { advice } from "./sim/advice";
 import {
@@ -245,7 +246,7 @@ partSelect.value = dayPart(state.tick);
 refresh();
 
 const summary = (day: DayStats) =>
-  `平均待ち ${averageWait(day).toFixed(1)}分　収支 ${yen(balance(day))}`;
+  `平均待ち ${averageWait(day).toFixed(1)}分 収支 ${yen(balance(day))}`;
 
 const TICK_MS = 100;
 const adviceLine = document.querySelector<HTMLElement>("#advice")!;
@@ -257,11 +258,45 @@ speedButton.addEventListener("click", () => {
   speed = speed === 1 ? 4 : 1;
   speedButton.textContent = `×${speed}`;
 });
+const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
+soundButton.addEventListener("click", () => {
+  const on = soundButton.getAttribute("aria-pressed") !== "true";
+  soundButton.setAttribute("aria-pressed", String(on));
+  setSound(on);
+});
+
+const UNFOLD_MS = 350;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let carFrom = state.elevators.map((car) => car.floor); // 直前の tick での位置
+let shownFloors = [...state.floors];
+let changedAt = state.floors.map(() => -UNFOLD_MS);
+let shownRewards = state.unlocked.length;
+
+// 前のコマから変わった階を開き直し、音を鳴らす
+function noticeChanges(now: number): void {
+  state.floors.forEach((kind, floor) => {
+    if (kind === shownFloors[floor]) return;
+    changedAt[floor] = now;
+    if (kind === "空き") playDemolish();
+    else playBuild();
+  });
+  shownFloors = [...state.floors];
+  if (state.unlocked.length > shownRewards) playWish();
+  shownRewards = state.unlocked.length;
+}
 
 function frame(now: number): void {
   elapsed += Math.min(now - last, 250) * speed;
   last = now;
-  for (; elapsed >= TICK_MS; elapsed -= TICK_MS) step(state);
+  for (; elapsed >= TICK_MS; elapsed -= TICK_MS) {
+    carFrom = state.elevators.map((car) => car.floor);
+    const arrivedBefore = state.floors.map((_, floor) => state.arrivals[floor]?.count ?? 0);
+    step(state);
+    arrivedBefore.forEach((count, floor) => {
+      if ((state.arrivals[floor]?.count ?? 0) > count) playArrival(floor);
+    });
+  }
+  noticeChanges(now);
 
   // 案内の行数で断面図の高さが変わるので、大きさを測る前に書く
   const text = advice(state)?.text ?? "";
@@ -276,7 +311,17 @@ function frame(now: number): void {
     canvas.height = Math.round(h * dpr);
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  draw(ctx, w, h, state);
+  // 1 tick 遅れで描き、直前の位置から今の位置までをつなぐ
+  draw(ctx, w, h, state, {
+    carFloors: state.elevators.map((car, i) => {
+      const from = carFrom[i] ?? car.floor;
+      return from + (car.floor - from) * (elapsed / TICK_MS);
+    }),
+    unfolded: state.floors.map((_, floor) => {
+      const progress = Math.min((now - changedAt[floor]!) / UNFOLD_MS, 1);
+      return reducedMotion.matches ? 1 : 1 - (1 - progress) ** 3;
+    }),
+  });
 
   const minute = state.tick % TICKS_PER_DAY;
   const clock = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;

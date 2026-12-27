@@ -11,9 +11,12 @@
       header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 32px; padding: 10px 16px; font-variant-numeric: tabular-nums; }
       #status { margin: 0; font-size: 15px; font-weight: 700; }
       #days { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; }
-      #speed { min-width: 48px; }
+      #days dl { flex: 1; }
+      #speed, #sound { width: 44px; padding: 0; }
+      #sound { border: 2px solid #22303a; }
+      #sound[aria-pressed="false"] { background: transparent; color: #22303a; text-decoration: line-through; }
       #advice { margin: 0; padding: 6px 16px 8px; background: #22303a; color: #f3ead7; font-size: 14px; line-height: 1.45; }
-      dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 15px; }
+      dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; margin: 0; font-size: 13px; }
       dd { margin: 0; }
       button { min-height: 44px; padding: 0 12px; border: 0; background: #22303a; color: #f3ead7; font: inherit; cursor: pointer; }
       button:disabled { background: #d8cfba; color: #5f6467; cursor: default; }
@@ -54,6 +57,7 @@
         <dt>前日</dt><dd id="yesterday"></dd>
       </dl>
       <button type="button" id="speed" aria-label="時間の速さ">×1</button>
+      <button type="button" id="sound" aria-label="音" aria-pressed="false">音</button>
       </div>
     </header>
     <p id="advice" role="status"></p>

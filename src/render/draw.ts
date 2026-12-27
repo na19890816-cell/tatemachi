@@ -6,7 +6,12 @@ const ROOM: Record<FloorKind, string> = { 地上階: "#d9dcc0", 食堂: "#efc978
 const INK = "#22303a";
 const WAITING = "#b8452f";
 
-export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, state: SimState): void {
+export type Motion = {
+  carFloors: number[]; // 昇降機ごとの、階の途中も含む位置
+  unfolded: number[]; // 階ごとの、紙が開いた割合（0から1）
+};
+
+export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, state: SimState, motion: Motion): void {
   const part = dayPart(state.tick);
   const ground = h * 0.92;
   const floorH = Math.min((ground - 16) / state.floors.length, 150);
@@ -45,6 +50,11 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, state:
   ctx.font = `${narrow ? 12 : 14}px system-ui, sans-serif`;
   state.floors.forEach((kind, floor) => {
     const base = ground - floorH * floor;
+    // 変わったばかりの階は、床を折り目にして紙を起こす
+    ctx.save();
+    ctx.translate(0, base);
+    ctx.scale(1, motion.unfolded[floor]!);
+    ctx.translate(0, -base);
     ctx.fillStyle = ROOM[kind];
     ctx.fillRect(roomX, base - floorH + 4, bw - shaftW - 4, floorH - 8);
     const here = state.people.filter((p) => p.state !== "乗車中" && p.floor === floor);
@@ -74,13 +84,14 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, state:
     row(waiting, roomX + 10, 9);
     ctx.fillStyle = INK;
     row(staying, left + bw - 14, -9);
+    ctx.restore();
   });
 
   ctx.textAlign = "center";
   ctx.font = "14px system-ui, sans-serif";
   state.elevators.forEach((car, index) => {
     const x = left + carW * index;
-    const base = ground - floorH * car.floor - 4;
+    const base = ground - floorH * motion.carFloors[index]! - 4;
     ctx.fillStyle = car.running ? "#f3ead7" : "#8b8f8c";
     ctx.fillRect(x + 4, base - floorH + 8, carW - 6, floorH - 8);
     ctx.fillStyle = INK;

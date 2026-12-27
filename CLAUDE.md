@@ -5,6 +5,7 @@
 ## 構成
 - `src/sim/`：決定論的なシミュレーション。DOM に依存しない。
 - `src/render/`：Canvas 2D の描画。状態を読むだけで、書き換えない。
+- `src/audio.ts`：音の合成。
 - `src/main.ts`：入力、時間の進行、描画の接続。
 - `scripts/sim.ts`：画面なしの実行。
 - `tests/`：Vitest。
