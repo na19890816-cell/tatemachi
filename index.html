@@ -19,12 +19,22 @@
       .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
       #build button { min-width: 84px; padding: 4px 6px; font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
       #build span { display: block; }
-      #target { width: 112px; }
+      #target { width: 112px; padding: 0 4px; font-size: 14px; }
+      #wishes { margin-left: auto; }
+      #wishes.news { background: #b8452f; }
       #restart { margin-left: auto; border: 2px solid #22303a; background: transparent; color: #22303a; }
       #stops { gap: 0; }
       #stops button { width: 44px; padding: 0; border: 2px solid #22303a; background: transparent; color: #22303a; }
       #stops button[aria-pressed="true"] { background: #22303a; color: #f3ead7; box-shadow: inset 0 0 0 1px #f3ead7; }
-      @media (min-width: 700px) { #restart { order: 1; } }
+      @media (min-width: 700px) { #wishes { order: 1; } }
+      dialog { box-sizing: border-box; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 16px; border: 2px solid #22303a; background: #f3ead7; color: #22303a; }
+      dialog::backdrop { background: rgba(20, 28, 40, 0.55); }
+      h2 { margin: 0; font-size: 20px; }
+      h3 { margin: 0 0 4px; font-size: 16px; }
+      #wish-list { margin: 12px 0 16px; padding: 0; list-style: none; }
+      #wish-list li { padding: 12px 0; border-top: 2px solid #22303a; font-size: 14px; line-height: 1.6; }
+      #wish-list p { margin: 0; }
+      #wish-list button { margin-top: 8px; }
       button:focus-visible, select:focus-visible { outline: 3px solid #b8452f; outline-offset: 2px; }
       canvas { flex: 1; min-height: 0; width: 100%; display: block; }
     </style>
@@ -43,6 +53,7 @@
         <button type="button" id="add-office"><span>+仕事場</span></button>
         <button type="button" id="add-canteen"><span>+食堂</span></button>
         <button type="button" id="add-home"><span>+住まい</span></button>
+        <button type="button" id="add-bath" hidden><span>+湯屋</span></button>
         <button type="button" id="add-car"><span>+昇降機</span></button>
       </div>
       <div class="row">
@@ -54,10 +65,18 @@
         <select id="car" aria-label="昇降機"></select>
         <select id="part" aria-label="時間帯"><option>朝</option><option>昼</option><option>夕</option><option>夜</option></select>
         <span>に止まる階</span>
-        <button type="button" id="restart">最初から</button>
+        <button type="button" id="wishes"></button>
         <div class="row" id="stops"></div>
       </div>
     </footer>
+    <dialog aria-labelledby="wish-title">
+      <h2 id="wish-title">住民の願い</h2>
+      <ul id="wish-list"></ul>
+      <div class="row">
+        <button type="button" id="close-wishes">町へ戻る</button>
+        <button type="button" id="restart">最初から</button>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

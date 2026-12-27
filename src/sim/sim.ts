@@ -2,23 +2,44 @@ export const TICKS_PER_DAY = 1440;
 
 export type DayPart = "朝" | "昼" | "夕" | "夜";
 
-export type Buildable = "食堂" | "仕事場" | "住まい";
+export type Buildable = "食堂" | "仕事場" | "住まい" | "湯屋";
+export type Method = "大きなかご" | "内階段";
+export type Reward = "湯屋" | Method;
 export type FloorKind = Buildable | "地上階" | "空き";
 const GROUND = 0;
 
 // 数値の根拠は docs/GDD.md の「M1の数値」以降に置く
 export const CAPACITY = 12;
+const LARGE_CAPACITY = 18;
 export const MAX_FLOORS = 8;
 export const MAX_ELEVATORS = 3;
-export const BUILD_COST: Record<Buildable, number> = { 食堂: 240000, 仕事場: 300000, 住まい: 180000 };
+export const BUILD_COST: Record<Buildable, number> = { 食堂: 240000, 仕事場: 300000, 住まい: 180000, 湯屋: 220000 };
 export const ELEVATOR_COST = 400000;
+export const METHOD_COST: Record<Method, number> = { 大きなかご: 300000, 内階段: 350000 };
 const PATIENCE = 20;
 const MEAL_MINUTES = 30;
 const MEAL_PROFIT = 800 - 300;
 const RENT_PER_WORKER = 400;
 const RENT_PER_NIGHT = 600;
+const BATH_MINUTES = 40;
+const BATH_PROFIT = 700;
+const BATH_COST = 35000;
 const CANTEEN_COST = 80000;
 const ELEVATOR_UPKEEP = 20000;
+
+// 1日の終わりに、kind の階のどれか一つが条件を満たすと reward が開く
+export type Wish = {
+  reward: Reward;
+  kind: Buildable;
+  minArrivals: number;
+  maxWait: number; // その階へ着いた人の平均待ち時間（分）
+  needsGoodCharacter: boolean; // 支払いが増える性格の町内に限るか
+};
+export const WISHES: Wish[] = [
+  { reward: "湯屋", kind: "住まい", minArrivals: 50, maxWait: 4, needsGoodCharacter: true },
+  { reward: "大きなかご", kind: "仕事場", minArrivals: 250, maxWait: 1, needsGoodCharacter: false },
+  { reward: "内階段", kind: "食堂", minArrivals: 450, maxWait: 5, needsGoodCharacter: false },
+];
 
 // 着いた階に stay 分以上、かつ tick が until になるまで留まる。
 // 待ち時間が PATIENCE 分以内で着いたときだけ pays 円が入る
@@ -58,6 +79,9 @@ export type SimState = {
   elevators: Elevator[];
   today: DayStats;
   yesterday: DayStats | null;
+  arrivals: Record<number, { count: number; waitMinutes: number }>; // 階ごとの、その日に着いた人
+  unlocked: Reward[];
+  methods: Method[];
 };
 
 function newElevator(floors: number, running: boolean): Elevator {
@@ -76,6 +100,9 @@ export function createState(seed: number): SimState {
     elevators: [newElevator(3, true)],
     today: { waiters: 0, waitMinutes: 0, meals: 0, income: 0, cost: 0 },
     yesterday: null,
+    arrivals: {},
+    unlocked: [],
+    methods: [],
   };
 }
 
@@ -88,6 +115,7 @@ export function setStop(state: SimState, car: number, part: DayPart, floor: numb
 }
 
 export function build(state: SimState, kind: Buildable): boolean {
+  if (kind === "湯屋" && !state.unlocked.includes(kind)) return false;
   // 空きがあれば、一番下の空きから埋める
   const vacant = state.floors.indexOf("空き");
   const floor = vacant === -1 ? state.floors.length : vacant;
@@ -130,7 +158,27 @@ export function character(floors: FloorKind[], floor: number): { name: string | 
     if (beside("住まい")) return { name: "なじみ", bonus: 100 };
     if (beside("食堂")) return { name: "取り合い", bonus: -100 };
   }
+  if (floors[floor] === "湯屋" && beside("住まい")) return { name: "湯上がり", bonus: 100 };
   return { name: null, bonus: 0 };
+}
+
+export function adoptMethod(state: SimState, method: Method): boolean {
+  if (!state.unlocked.includes(method) || state.methods.includes(method)) return false;
+  if (state.money < METHOD_COST[method]) return false;
+  state.money -= METHOD_COST[method];
+  state.methods.push(method);
+  return true;
+}
+
+export function isWishMet(state: SimState, wish: Wish, floor: number): boolean {
+  const arrived = state.arrivals[floor];
+  return (
+    state.floors[floor] === wish.kind &&
+    arrived !== undefined &&
+    arrived.count >= wish.minArrivals &&
+    arrived.waitMinutes / arrived.count <= wish.maxWait &&
+    (!wish.needsGoodCharacter || character(state.floors, floor).bonus > 0)
+  );
 }
 
 export function averageWait(day: DayStats): number {
@@ -162,13 +210,33 @@ export function dayPart(tick: number): DayPart {
 const ARRIVAL: Record<DayPart, Partial<Record<FloorKind, number>>> = {
   朝: { 仕事場: 0.5 },
   昼: { 食堂: 0.35 },
-  夕: { 食堂: 0.4, 住まい: 0.3 },
-  夜: { 食堂: 0.03 },
+  夕: { 食堂: 0.4, 住まい: 0.3, 湯屋: 0.1 },
+  夜: { 食堂: 0.03, 湯屋: 0.15 },
 };
+
+// 内階段は、地上階を除く隣どうしの階をつなぐ
+function hasStairs(state: SimState, from: number, to: number): boolean {
+  return state.methods.includes("内階段") && from !== GROUND && to !== GROUND && Math.abs(from - to) === 1;
+}
+
+function arrive(state: SimState, p: Person): void {
+  const stop = p.stops[0]!;
+  p.state = "到着済み";
+  p.floor = stop.floor;
+  p.leaveAt = Math.max(state.tick + stop.stay, stop.until);
+  const arrived = (state.arrivals[stop.floor] ??= { count: 0, waitMinutes: 0 });
+  arrived.count++;
+  arrived.waitMinutes += p.waited;
+  // 待たされすぎた人は、食事なら注文せず、出勤や帰宅なら賃料が値引きされて0円になる
+  if (stop.pays === 0 || p.waited > PATIENCE) return;
+  state.today.income += stop.pays;
+  state.money += stop.pays;
+  if (state.floors[stop.floor] === "食堂") state.today.meals++;
+}
 
 function enter(state: SimState, floor: number): void {
   const reachable = (from: number, to: number, part: DayPart) =>
-    state.elevators.some(({ stops }) => stops[part][from] && stops[part][to]);
+    hasStairs(state, from, to) || state.elevators.some(({ stops }) => stops[part][from] && stops[part][to]);
   // 今の時間に行けない階へは、客が来ない
   if (!reachable(GROUND, floor, dayPart(state.tick))) return;
 
@@ -181,6 +249,9 @@ function enter(state: SimState, floor: number): void {
     pays: MEAL_PROFIT + character(state.floors, at).bonus,
   });
   let stops = [mealAt(floor), home];
+  if (state.floors[floor] === "湯屋") {
+    stops = [{ floor, stay: BATH_MINUTES, until: 0, pays: BATH_PROFIT + character(state.floors, floor).bonus }, home];
+  }
   if (state.floors[floor] === "住まい") {
     // 翌朝の6時から9時に散らばって出かける
     const leaveAt = midnight + TICKS_PER_DAY + 360 + Math.floor(nextRandom(state) * 180);
@@ -214,17 +285,7 @@ function moveElevator(state: SimState, index: number): void {
 
   const isRider = (p: Person) => p.state === "乗車中" && p.car === index;
   const leaving = state.people.filter((p) => isRider(p) && p.stops[0]!.floor === car.floor);
-  for (const p of leaving) {
-    const stop = p.stops[0]!;
-    p.state = "到着済み";
-    p.floor = car.floor;
-    p.leaveAt = Math.max(state.tick + stop.stay, stop.until);
-    // 待たされすぎた人は、食事なら注文せず、出勤や帰宅なら賃料が値引きされて0円になる
-    if (stop.pays === 0 || p.waited > PATIENCE) continue;
-    state.today.income += stop.pays;
-    state.money += stop.pays;
-    if (state.floors[car.floor] === "食堂") state.today.meals++;
-  }
+  for (const p of leaving) arrive(state, p);
   // 地上階に着いた人は建物を出る
   state.people = state.people.filter((p) => !(p.state === "到着済み" && p.floor === GROUND));
 
@@ -240,10 +301,11 @@ function moveElevator(state: SimState, index: number): void {
     else return;
   }
 
+  const capacity = state.methods.includes("大きなかご") ? LARGE_CAPACITY : CAPACITY;
   const boarding = waiting
     .filter((p) => p.floor === car.floor && heading(p) === car.direction)
     .sort((a, b) => b.waited - a.waited)
-    .slice(0, CAPACITY - riders.length);
+    .slice(0, capacity - riders.length);
   for (const p of boarding) {
     p.state = "乗車中";
     p.car = index;
@@ -257,9 +319,14 @@ export function step(state: SimState): void {
   if (state.tick % TICKS_PER_DAY === 0) {
     state.visitorsToday = 0;
     if (state.tick > 0) state.yesterday = state.today;
+    for (const wish of WISHES) {
+      if (state.unlocked.includes(wish.reward)) continue;
+      if (state.floors.some((_, floor) => isWishMet(state, wish, floor))) state.unlocked.push(wish.reward);
+    }
+    state.arrivals = {};
     const waiters = state.people.filter((p) => p.state === "待機").length;
-    const canteens = state.floors.filter((kind) => kind === "食堂").length;
-    const cost = canteens * CANTEEN_COST + state.elevators.length * ELEVATOR_UPKEEP;
+    const count = (kind: FloorKind) => state.floors.filter((k) => k === kind).length;
+    const cost = count("食堂") * CANTEEN_COST + count("湯屋") * BATH_COST + state.elevators.length * ELEVATOR_UPKEEP;
     state.today = { waiters, waitMinutes: 0, meals: 0, income: 0, cost };
     state.money -= cost;
   }
@@ -273,8 +340,12 @@ export function step(state: SimState): void {
   for (const p of state.people) {
     if (p.state !== "到着済み" || state.tick < p.leaveAt) continue;
     p.stops.shift();
-    p.state = "待機";
     p.waited = 0;
+    if (hasStairs(state, p.floor, p.stops[0]!.floor)) {
+      arrive(state, p);
+      continue;
+    }
+    p.state = "待機";
     state.today.waiters++;
   }
 

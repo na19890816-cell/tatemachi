@@ -4,19 +4,24 @@ import {
   ELEVATOR_COST,
   MAX_ELEVATORS,
   MAX_FLOORS,
+  METHOD_COST,
   TICKS_PER_DAY,
+  WISHES,
   addElevator,
+  adoptMethod,
   averageWait,
   balance,
   build,
   createState,
   dayPart,
   demolish,
+  isWishMet,
   setElevatorRunning,
   setStop,
   step,
   type DayPart,
   type DayStats,
+  type Reward,
   type SimState,
 } from "./sim/sim";
 
@@ -27,7 +32,7 @@ const yesterdayCell = document.querySelector("#yesterday")!;
 const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
 const ctx = canvas.getContext("2d")!;
 
-// SimState の形を変えたら末尾の番号を上げる。古いセーブは読まずに最初から始まる
+// 項目を足しただけなら、古いセーブには初期値を補う。既存の項目の形を変えたら末尾の番号を上げる
 const SAVE_KEY = "tatemachi-save-1";
 const save = () => localStorage.setItem(SAVE_KEY, JSON.stringify(state));
 function newGame(): SimState {
@@ -36,7 +41,7 @@ function newGame(): SimState {
   return fresh;
 }
 const saved = localStorage.getItem(SAVE_KEY);
-let state: SimState = saved === null ? newGame() : JSON.parse(saved);
+let state: SimState = saved === null ? newGame() : { ...createState(1), ...JSON.parse(saved) };
 setInterval(save, 10000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") save();
@@ -46,10 +51,12 @@ const yen = (amount: number) => `${amount.toLocaleString("ja-JP")}円`;
 const addOffice = document.querySelector<HTMLButtonElement>("#add-office")!;
 const addCanteen = document.querySelector<HTMLButtonElement>("#add-canteen")!;
 const addHome = document.querySelector<HTMLButtonElement>("#add-home")!;
+const addBath = document.querySelector<HTMLButtonElement>("#add-bath")!;
 const addCar = document.querySelector<HTMLButtonElement>("#add-car")!;
 addOffice.append(yen(BUILD_COST.仕事場));
 addCanteen.append(yen(BUILD_COST.食堂));
 addHome.append(yen(BUILD_COST.住まい));
+addBath.append(yen(BUILD_COST.湯屋));
 addCar.append(yen(ELEVATOR_COST));
 
 const carSelect = document.querySelector<HTMLSelectElement>("#car")!;
@@ -93,6 +100,7 @@ function refresh(): void {
   );
   if ([...target.options].some((option) => option.value === chosen)) target.value = chosen;
   target.disabled = demolishButton.disabled = target.options.length === 0;
+  addBath.hidden = !state.unlocked.includes("湯屋");
   toggle.textContent = state.elevators[0]!.running ? "昇降機を止める" : "昇降機を動かす";
   showStops();
   save();
@@ -111,6 +119,10 @@ addHome.addEventListener("click", () => {
   build(state, "住まい");
   refresh();
 });
+addBath.addEventListener("click", () => {
+  build(state, "湯屋");
+  refresh();
+});
 addCar.addEventListener("click", () => {
   addElevator(state);
   refresh();
@@ -127,8 +139,74 @@ toggle.addEventListener("click", () => {
 document.querySelector("#restart")!.addEventListener("click", () => {
   if (!confirm("今の建物を消して、最初から始めますか？")) return;
   state = newGame();
+  seenRewards = 0;
   refresh();
+  wishDialog.close();
 });
+const wishButton = document.querySelector<HTMLButtonElement>("#wishes")!;
+const wishDialog = document.querySelector("dialog")!;
+const wishList = document.querySelector("#wish-list")!;
+const REWARD_TEXT: Record<Reward, string> = {
+  湯屋: "湯屋：夜に客が来る施設",
+  大きなかご: "大きなかご：昇降機の定員が12人から18人になる",
+  内階段: "内階段：2階から上で、隣の階へ歩いて行ける",
+};
+const WISH_TEXT: Record<Reward, string> = {
+  湯屋: "寝る前に、さっぱりしたい",
+  大きなかご: "行き来の列をなくしてほしい",
+  内階段: "混む日も、すぐ席に着きたい",
+};
+let seenRewards = state.unlocked.length;
+
+// 願いごとの条件と、今日の町内ごとの進み具合
+function showWishes(): void {
+  wishList.replaceChildren(
+    ...WISHES.map((wish) => {
+      const item = document.createElement("li");
+      const line = (tag: string, text: string) => {
+        const element = document.createElement(tag);
+        element.textContent = text;
+        item.append(element);
+      };
+      const { reward } = wish;
+      line("h3", `${wish.kind}「${WISH_TEXT[reward]}」`);
+      if (state.unlocked.includes(reward)) {
+        line("p", `かなった。${REWARD_TEXT[reward]}`);
+        if (reward === "湯屋") return item;
+        const adopted = state.methods.includes(reward);
+        const adopt = document.createElement("button");
+        adopt.type = "button";
+        adopt.textContent = adopted ? "取り入れた" : `取り入れる ${yen(METHOD_COST[reward])}`;
+        adopt.disabled = adopted || state.money < METHOD_COST[reward];
+        adopt.addEventListener("click", () => {
+          adoptMethod(state, reward);
+          refresh();
+          showWishes();
+        });
+        item.append(adopt);
+        return item;
+      }
+      const character = wish.needsGoodCharacter ? "支払いが増える性格の町内で、" : "";
+      line("p", `${character}1日に${wish.minArrivals}人以上が着き、待ちが平均${wish.maxWait}分以内`);
+      line("p", `かなうと開く ${REWARD_TEXT[reward]}`);
+      const floors = state.floors.flatMap((kind, floor) => (kind === wish.kind ? [floor] : []));
+      if (floors.length === 0) line("p", `今日 ${wish.kind}がまだない`);
+      for (const floor of floors) {
+        const { count, waitMinutes } = state.arrivals[floor] ?? { count: 0, waitMinutes: 0 };
+        const wait = count === 0 ? "" : `、待ち平均${(waitMinutes / count).toFixed(1)}分`;
+        const met = isWishMet(state, wish, floor) ? "。このまま0時を迎えるとかなう" : "";
+        line("p", `今日 ${floor + 1}階 ${count}人${wait}${met}`);
+      }
+      return item;
+    }),
+  );
+}
+wishButton.addEventListener("click", () => {
+  seenRewards = state.unlocked.length;
+  showWishes();
+  wishDialog.showModal();
+});
+document.querySelector("#close-wishes")!.addEventListener("click", () => wishDialog.close());
 partSelect.value = dayPart(state.tick);
 refresh();
 
@@ -161,6 +239,10 @@ function frame(now: number): void {
   addOffice.disabled = full || state.money < BUILD_COST.仕事場;
   addCanteen.disabled = full || state.money < BUILD_COST.食堂;
   addHome.disabled = full || state.money < BUILD_COST.住まい;
+  addBath.disabled = full || state.money < BUILD_COST.湯屋;
+  if (state.unlocked.includes("湯屋") === addBath.hidden) refresh();
+  wishButton.textContent = `願い ${state.unlocked.length}/${WISHES.length}`;
+  wishButton.classList.toggle("news", state.unlocked.length > seenRewards);
   addCar.disabled = state.elevators.length >= MAX_ELEVATORS || state.money < ELEVATOR_COST;
   todayCell.textContent = summary(state.today);
   yesterdayCell.textContent = state.yesterday ? summary(state.yesterday) : "まだ記録がない";
