@@ -2,10 +2,13 @@ import { expect, test } from "vitest";
 import {
   CAPACITY,
   TICKS_PER_DAY,
+  addElevator,
   averageWait,
   balance,
+  build,
   createState,
   setElevatorRunning,
+  setStop,
   step,
   type SimState,
 } from "../src/sim/sim";
@@ -101,9 +104,15 @@ test("前日から待ち続けている人も、翌日の待ち人数に数え�
   expect(averageWait(s.today)).toBeLessThanOrEqual(TICKS_PER_DAY);
 });
 
-test("収支は、賃料と食堂の粗利から固定費を引いた整数になる", () => {
-  expect(balance({ waiters: 0, waitMinutes: 0, meals: 0 })).toBe(-40000);
-  expect(balance({ waiters: 0, waitMinutes: 0, meals: 100 })).toBe(10000);
+test("1日の収支は、時間どおりに着いた人の支払いから固定費を引いた額で、資金の増減と一致する", () => {
+  const s = createState(1);
+  const before = s.money;
+  run(s, TICKS_PER_DAY);
+  const morning = s.today.income - s.today.meals * 500;
+  expect(morning).toBeGreaterThan(0);
+  expect(morning % 400).toBe(0);
+  expect(balance(s.today)).toBe(s.today.income - 100000);
+  expect(s.money - before).toBe(balance(s.today));
 });
 
 test("日付が変わると、集計を前日分に移して数え直す", () => {
@@ -136,10 +145,10 @@ test("停止中は乗っている人ごと止まり、再開すると全員が�
   const s = createState(1);
   while (!s.people.some((p) => p.state === "乗車中")) step(s);
   const riders = s.people.filter((p) => p.state === "乗車中");
-  const floor = s.elevator.floor;
+  const floor = s.elevators[0]!.floor;
   setElevatorRunning(s, false);
   run(s, 60);
-  expect(s.elevator.floor).toBe(floor);
+  expect(s.elevators[0]!.floor).toBe(floor);
   expect(riders.every((p) => p.state === "乗車中")).toBe(true);
   setElevatorRunning(s, true);
   run(s, 20);
@@ -156,4 +165,143 @@ test("停止と再開を含む操作列でも、保存と再開で結果が変�
     return run(s, 2000);
   };
   expect(play(true)).toEqual(play(false));
+});
+
+// 食堂1階と仕事場4階を積み、昇降機を2基にした建物
+function tower(seed: number): SimState {
+  const s = createState(seed);
+  s.money = 10_000_000;
+  for (let i = 0; i < 3; i++) build(s, "仕事場");
+  addElevator(s);
+  return s;
+}
+const PARTS = ["朝", "昼", "夕", "夜"] as const;
+
+test("階を積むと資金が減り、一番上に加わって昇降機が止まる", () => {
+  const s = createState(1);
+  s.money = 300000;
+  expect(build(s, "仕事場")).toBe(true);
+  expect(s.floors).toEqual(["地上階", "食堂", "仕事場", "仕事場"]);
+  expect(s.money).toBe(0);
+  run(s, 600);
+  expect(s.people.some((p) => p.state === "到着済み" && p.floor === 3)).toBe(true);
+});
+
+test("資金が足りないときと上限に達したときは、増やせない", () => {
+  const poor = createState(1);
+  poor.money = 239999;
+  const before = structuredClone(poor);
+  expect(build(poor, "食堂")).toBe(false);
+  expect(addElevator(poor)).toBe(false);
+  expect(poor).toEqual(before);
+
+  const rich = createState(1);
+  rich.money = 100_000_000;
+  while (build(rich, "食堂"));
+  while (addElevator(rich));
+  expect(rich.floors).toHaveLength(8);
+  expect(rich.elevators).toHaveLength(3);
+});
+
+test("仕事場を積みすぎると混み、昇降機を増やすと待ち時間が減る", () => {
+  const one = createState(1);
+  one.money = 10_000_000;
+  for (let i = 0; i < 3; i++) build(one, "仕事場");
+  run(one, TICKS_PER_DAY);
+  const small = run(createState(1), TICKS_PER_DAY);
+  const two = run(tower(1), TICKS_PER_DAY);
+  expect(averageWait(one.today)).toBeGreaterThan(averageWait(small.today) * 2);
+  expect(averageWait(two.today)).toBeLessThan(averageWait(one.today) / 2);
+});
+
+test.each([1, 2, 3])("朝の停止階を昇降機ごとに分けると、朝の待ち時間が減る（シード%i）", (seed) => {
+  const all = tower(seed);
+  const split = tower(seed);
+  for (const floor of [4, 5]) setStop(split, 0, "朝", floor, false);
+  for (const floor of [1, 2, 3]) setStop(split, 1, "朝", floor, false);
+  run(all, 660);
+  run(split, 660);
+  expect(averageWait(split.today)).toBeLessThan(averageWait(all.today));
+});
+
+test("止まらない階へは、その昇降機では誰も行かない", () => {
+  const s = tower(1);
+  for (const part of PARTS) setStop(s, 1, part, 5, false);
+  let rodeFirst = false;
+  for (let i = 0; i < TICKS_PER_DAY; i++) {
+    step(s);
+    for (const p of s.people) {
+      if (p.state !== "乗車中" || (p.floor !== 5 && p.stops[0]!.floor !== 5)) continue;
+      if (p.car === 1) throw new Error("止まらない階の客が乗った");
+      rodeFirst = true;
+    }
+  }
+  expect(rodeFirst).toBe(true);
+});
+
+test("どの昇降機も止まらない階には、客が来ない", () => {
+  const s = createState(1);
+  for (const part of PARTS) setStop(s, 0, part, 1, false);
+  run(s, TICKS_PER_DAY);
+  expect(s.visitorsToday).toBeGreaterThan(0);
+  expect(s.today.meals).toBe(0); // 働く人も、行けない食堂へは向かわない
+  expect(s.people.every((p) => p.stops.every((stop) => stop.floor !== 1))).toBe(true);
+});
+
+test("働く人は、乗り換えなしで行ける一番近い食堂を選ぶ", () => {
+  const s = createState(1);
+  s.money = 10_000_000;
+  build(s, "仕事場");
+  build(s, "食堂"); // 添字4。添字3の仕事場からは、添字1の食堂より近い
+  run(s, 600);
+  const lunchFloor = (office: number) =>
+    new Set(s.people.filter((p) => p.floor === office && p.state === "到着済み").map((p) => p.stops[1]!.floor));
+  expect(lunchFloor(3)).toEqual(new Set([4]));
+  expect(lunchFloor(2)).toEqual(new Set([1]));
+});
+
+test("乗車中に停止階から外しても、乗っている人は目的階で降りる", () => {
+  const s = createState(1);
+  while (!s.people.some((p) => p.state === "乗車中" && p.stops[0]!.floor === 2)) step(s);
+  const riders = s.people.filter((p) => p.state === "乗車中");
+  for (const part of PARTS) setStop(s, 0, part, 2, false);
+  run(s, 20);
+  expect(riders.every((p) => p.state === "到着済み")).toBe(true);
+});
+
+test("複数の昇降機でも、それぞれ定員を守り、保存と再開で結果が変わらない", () => {
+  const s = tower(4);
+  let most = 0;
+  for (let i = 0; i < TICKS_PER_DAY; i++) {
+    step(s);
+    for (const car of [0, 1]) most = Math.max(most, s.people.filter((p) => p.state === "乗車中" && p.car === car).length);
+  }
+  expect(most).toBe(CAPACITY);
+  const saved = JSON.parse(JSON.stringify(s));
+  expect(run(saved, 1000)).toEqual(run(s, 1000));
+});
+
+test("昇降機を増やすと、費用が資金から引かれる", () => {
+  const s = createState(1);
+  s.money = 400000;
+  expect(addElevator(s)).toBe(true);
+  expect(s.elevators).toHaveLength(2);
+  expect(s.money).toBe(0);
+});
+
+test("20分を超えて待った人は、出勤しても賃料を払わない", () => {
+  const s = createState(1);
+  setElevatorRunning(s, false);
+  while (s.people.filter((p) => p.stops[0]!.floor === 2).length < 5) step(s);
+  run(s, 30);
+  const late = s.people.filter((p) => p.waited > 20 && p.stops[0]!.floor === 2);
+  expect(late.length).toBeGreaterThanOrEqual(5);
+  // 遅れた人だけを残して運ぶ
+  s.people = late;
+  setElevatorRunning(s, true);
+  while (late.some((p) => p.state !== "到着済み")) {
+    s.people = s.people.filter((p) => late.includes(p));
+    step(s);
+  }
+  expect(s.today.income).toBe(0);
 });

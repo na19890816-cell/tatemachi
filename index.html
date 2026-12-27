@@ -13,7 +13,15 @@
       dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 15px; }
       dd { margin: 0; }
       button { min-height: 44px; padding: 0 18px; border: 0; background: #22303a; color: #f3ead7; font: inherit; cursor: pointer; }
-      button:focus-visible { outline: 3px solid #b8452f; outline-offset: 2px; }
+      button:disabled { background: #d8cfba; color: #5f6467; cursor: default; }
+      select { min-height: 44px; padding: 0 8px; border: 2px solid #22303a; border-radius: 0; background: #fffaf0; color: inherit; font: inherit; }
+      footer { display: flex; flex-wrap: wrap; gap: 10px 32px; padding: 10px 16px 14px; }
+      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      #build button { padding: 4px 10px; font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+      #build span { display: block; }
+      #stops button { min-width: 44px; padding: 0 6px; border: 2px solid #22303a; background: transparent; color: #22303a; }
+      #stops button[aria-pressed="true"] { background: #22303a; color: #f3ead7; }
+      button:focus-visible, select:focus-visible { outline: 3px solid #b8452f; outline-offset: 2px; }
       canvas { flex: 1; min-height: 0; width: 100%; display: block; }
     </style>
   </head>
@@ -24,9 +32,22 @@
         <dt>今日</dt><dd id="today"></dd>
         <dt>前日</dt><dd id="yesterday"></dd>
       </dl>
-      <button type="button">昇降機を止める</button>
+      <button type="button" id="toggle">昇降機を止める</button>
     </header>
     <canvas role="img" aria-label="建物の断面図"></canvas>
+    <footer>
+      <div class="row" id="build">
+        <button type="button" id="add-office"><span>仕事場を積む</span></button>
+        <button type="button" id="add-canteen"><span>食堂を積む</span></button>
+        <button type="button" id="add-car"><span>昇降機を増やす</span></button>
+      </div>
+      <div class="row">
+        <select id="car" aria-label="昇降機"><option value="0">1号機</option></select>
+        <select id="part" aria-label="時間帯"><option>朝</option><option>昼</option><option>夕</option><option>夜</option></select>
+        <span>に止まる階</span>
+        <div class="row" id="stops"></div>
+      </div>
+    </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
