@@ -1,4 +1,5 @@
 import { draw } from "./render/draw";
+import { advice } from "./sim/advice";
 import {
   BUILD_COST,
   ELEVATOR_COST,
@@ -51,16 +52,17 @@ document.addEventListener("visibilitychange", () => {
 });
 
 const yen = (amount: number) => `${amount.toLocaleString("ja-JP")}円`;
+const price = (amount: number) => `${amount / 10000}万円`;
 const addOffice = document.querySelector<HTMLButtonElement>("#add-office")!;
 const addCanteen = document.querySelector<HTMLButtonElement>("#add-canteen")!;
 const addHome = document.querySelector<HTMLButtonElement>("#add-home")!;
 const addBath = document.querySelector<HTMLButtonElement>("#add-bath")!;
 const addCar = document.querySelector<HTMLButtonElement>("#add-car")!;
-addOffice.append(yen(BUILD_COST.仕事場));
-addCanteen.append(yen(BUILD_COST.食堂));
-addHome.append(yen(BUILD_COST.住まい));
-addBath.append(yen(BUILD_COST.湯屋));
-addCar.append(yen(ELEVATOR_COST));
+addOffice.append(price(BUILD_COST.仕事場));
+addCanteen.append(price(BUILD_COST.食堂));
+addHome.append(price(BUILD_COST.住まい));
+addBath.append(price(BUILD_COST.湯屋));
+addCar.append(price(ELEVATOR_COST));
 
 const carSelect = document.querySelector<HTMLSelectElement>("#car")!;
 const partSelect = document.querySelector<HTMLSelectElement>("#part")!;
@@ -246,6 +248,7 @@ const summary = (day: DayStats) =>
   `平均待ち ${averageWait(day).toFixed(1)}分　収支 ${yen(balance(day))}`;
 
 const TICK_MS = 100;
+const adviceLine = document.querySelector<HTMLElement>("#advice")!;
 let last = performance.now();
 let elapsed = 0;
 let speed = 1;
@@ -259,6 +262,11 @@ function frame(now: number): void {
   elapsed += Math.min(now - last, 250) * speed;
   last = now;
   for (; elapsed >= TICK_MS; elapsed -= TICK_MS) step(state);
+
+  // 案内の行数で断面図の高さが変わるので、大きさを測る前に書く
+  const text = advice(state)?.text ?? "";
+  if (adviceLine.textContent !== text) adviceLine.textContent = text;
+  adviceLine.hidden = text === "";
 
   const dpr = devicePixelRatio;
   const w = canvas.clientWidth;
