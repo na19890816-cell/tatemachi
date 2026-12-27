@@ -12,6 +12,7 @@
       #status { margin: 0; font-size: 15px; font-weight: 700; }
       #days { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; }
       #speed { min-width: 48px; }
+      #advice { margin: 0; padding: 6px 16px 8px; background: #22303a; color: #f3ead7; font-size: 14px; line-height: 1.45; }
       dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 15px; }
       dd { margin: 0; }
       button { min-height: 44px; padding: 0 12px; border: 0; background: #22303a; color: #f3ead7; font: inherit; cursor: pointer; }
@@ -19,7 +20,7 @@
       select { min-height: 44px; padding: 0 8px; border: 2px solid #22303a; border-radius: 0; background: #fffaf0; color: inherit; font: inherit; }
       footer { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 16px 14px; }
       .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-      #build button { min-width: 84px; padding: 4px 6px; font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+      #build button { min-width: 66px; padding: 4px; font-size: 14px; line-height: 1.35; font-variant-numeric: tabular-nums; }
       #build span { display: block; }
       #target { width: 112px; padding: 0 4px; font-size: 14px; }
       #wishes { margin-left: auto; }
@@ -55,6 +56,7 @@
       <button type="button" id="speed" aria-label="時間の速さ">×1</button>
       </div>
     </header>
+    <p id="advice" role="status"></p>
     <canvas role="img" aria-label="建物の断面図"></canvas>
     <footer>
       <div class="row" id="build">
