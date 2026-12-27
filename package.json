@@ -7,7 +7,7 @@
     "dev": "vite",
     "test": "vitest run",
     "typecheck": "tsc -p src/sim && tsc",
-    "build": "vite build",
+    "build": "vite build --base=./",
     "check": "npm run typecheck && npm test && npm run build",
     "sim": "tsx scripts/sim.ts"
   },
