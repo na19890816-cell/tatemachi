@@ -1,4 +1,4 @@
-import { TICKS_PER_DAY, character, dayPart, type FloorKind, type Person, type SimState } from "../sim/sim";
+import { TICKS_PER_DAY, character, dayPart, height, type FloorKind, type Person, type SimState } from "../sim/sim";
 
 const SKY = { 朝: "#a9d3cf", 昼: "#7fc0d6", 夕: "#d98a6a", 夜: "#24324f" };
 const HILL = { 朝: "#7fb0a4", 昼: "#5b9f9c", 夕: "#a95f58", 夜: "#1a2540" };
@@ -53,11 +53,14 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, state:
     ctx.fillStyle = INK;
     const stayText = floor === 0 || kind === "空き" ? "" : ` 滞在${staying.length}`;
     ctx.fillText(`${floor + 1}階 ${kind}${stayText} 待ち${waiting.length}`, roomX + 10, base - floorH + 23);
-    const { name, bonus } = character(state.floors, floor);
-    if (name !== null) {
+    const effects = [character(state.floors, floor), height(kind, floor)];
+    const names = effects.flatMap(({ name }) => (name === null ? [] : [name])).join(" ");
+    const bonus = effects.reduce((sum, effect) => sum + effect.bonus, 0);
+    if (names !== "") {
       ctx.textAlign = "right";
       ctx.fillStyle = bonus > 0 ? "#23583f" : "#8f2f1e";
-      ctx.fillText(narrow ? name : `${name} ${bonus > 0 ? "+" : ""}${bonus}円`, left + bw - 12, base - floorH + 23);
+      const amount = `${bonus > 0 ? "+" : ""}${bonus}円`;
+      ctx.fillText(bw - shaftW < 400 ? amount : `${names} ${amount}`, left + bw - 12, base - floorH + 23);
       ctx.textAlign = "left";
     }
 
